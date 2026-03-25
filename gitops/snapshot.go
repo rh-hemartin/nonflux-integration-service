@@ -1452,13 +1452,16 @@ func CancelPipelineRuns(c client.Client, ctx context.Context, logger helpers.Int
 	// get all integration pipelineruns for a snapshot
 	for _, plr := range integrationTestPipelineRuns {
 		plr := plr
-		if !helpers.HasPipelineRunFinished(&plr) {
-			// remove finalizer and cancel pipelinerun
-			err := helpers.RemoveFinalizerFromPipelineRun(ctx, c, logger, &plr, helpers.IntegrationPipelineRunFinalizer)
-			if err != nil {
-				return err
-			}
 
+		// Remove finalizer from all PLRs (both in-progress and completed)
+		// This ensures finalizers are cleaned up even for completed PLRs when a snapshot is cancelled/superseded
+		err := helpers.RemoveFinalizerFromPipelineRun(ctx, c, logger, &plr, helpers.IntegrationPipelineRunFinalizer)
+		if err != nil {
+			return err
+		}
+
+		// Only cancel in-progress PLRs (not already completed/failed ones)
+		if !helpers.HasPipelineRunFinished(&plr) {
 			// set "CancelledRunFinally" to PLR status, should gracefully cancel pipelinerun, this is so raw I hate this
 			patch := client.MergeFrom(plr.DeepCopy())
 			plr.Spec.Status = tektonv1.PipelineRunSpecStatusCancelledRunFinally
