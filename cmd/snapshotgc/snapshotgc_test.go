@@ -11,7 +11,9 @@ import (
 	"github.com/go-logr/logr"
 	applicationapiv1alpha1 "github.com/konflux-ci/application-api/api/v1alpha1"
 	"github.com/konflux-ci/integration-service/gitops"
+	"github.com/konflux-ci/integration-service/helpers"
 	releasev1alpha1 "github.com/konflux-ci/release-service/api/v1alpha1"
+	tektonv1 "github.com/tektoncd/pipeline/pkg/apis/pipeline/v1"
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/tonglil/buflogr"
@@ -20,6 +22,7 @@ import (
 	"k8s.io/apimachinery/pkg/runtime"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
+	"sigs.k8s.io/controller-runtime/pkg/controller/controllerutil"
 )
 
 var _ = Describe("Test garbage collection for snapshots", func() {
@@ -739,6 +742,52 @@ var _ = Describe("Test garbage collection for snapshots", func() {
 				"ERROR snapshots.appstudio.redhat.com \"non-existing\" not found " +
 					"Failed to delete snapshot. snapshot.name non-existing",
 			))
+		})
+
+		It("Removes finalizers from integration PipelineRuns before deleting snapshots", func() {
+			snap := &applicationapiv1alpha1.Snapshot{
+				ObjectMeta: metav1.ObjectMeta{
+					Name:      "snap-with-plrs",
+					Namespace: "default",
+				},
+			}
+			// Create a PipelineRun with the IntegrationPipelineRunFinalizer
+			plr := &tektonv1.PipelineRun{
+				ObjectMeta: metav1.ObjectMeta{
+					Name:      "integration-plr",
+					Namespace: "default",
+					Labels: map[string]string{
+						"appstudio.openshift.io/snapshot": "snap-with-plrs",
+					},
+					Finalizers: []string{helpers.IntegrationPipelineRunFinalizer},
+				},
+			}
+
+			cl := fake.NewClientBuilder().
+				WithScheme(scheme).
+				WithLists(
+					&applicationapiv1alpha1.SnapshotList{
+						Items: []applicationapiv1alpha1.Snapshot{*snap},
+					},
+					&tektonv1.PipelineRunList{
+						Items: []tektonv1.PipelineRun{*plr},
+					},
+				).Build()
+
+			snapsToDelete := []applicationapiv1alpha1.Snapshot{*snap}
+			deleteSnapshots(cl, snapsToDelete, logger)
+
+			// Verify snapshot was deleted
+			snapsRemaining := &applicationapiv1alpha1.SnapshotList{}
+			err := cl.List(context.Background(), snapsRemaining)
+			Expect(err).ShouldNot(HaveOccurred())
+			Expect(snapsRemaining.Items).To(BeEmpty())
+
+			// Verify finalizer was removed from the PipelineRun
+			plrAfter := &tektonv1.PipelineRun{}
+			err = cl.Get(context.Background(), client.ObjectKey{Name: "integration-plr", Namespace: "default"}, plrAfter)
+			Expect(err).ShouldNot(HaveOccurred())
+			Expect(controllerutil.ContainsFinalizer(plrAfter, helpers.IntegrationPipelineRunFinalizer)).To(BeFalse())
 		})
 	})
 
