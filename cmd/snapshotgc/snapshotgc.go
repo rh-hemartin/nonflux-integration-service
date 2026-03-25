@@ -13,8 +13,10 @@ import (
 	"github.com/go-logr/logr"
 	applicationapiv1alpha1 "github.com/konflux-ci/application-api/api/v1alpha1"
 	"github.com/konflux-ci/integration-service/gitops"
+	"github.com/konflux-ci/integration-service/helpers"
 	"github.com/konflux-ci/operator-toolkit/metadata"
 	releasev1alpha1 "github.com/konflux-ci/release-service/api/v1alpha1"
+	tektonv1 "github.com/tektoncd/pipeline/pkg/apis/pipeline/v1"
 	zap2 "go.uber.org/zap"
 	"go.uber.org/zap/zapcore"
 	core "k8s.io/api/core/v1"
@@ -50,6 +52,7 @@ func init() {
 	utilruntime.Must(applicationapiv1alpha1.AddToScheme(scheme))
 	utilruntime.Must(clientgoscheme.AddToScheme(scheme))
 	utilruntime.Must(releasev1alpha1.AddToScheme(scheme))
+	utilruntime.Must(tektonv1.AddToScheme(scheme))
 }
 
 // Stores pointers to resources to which the snapshot is associated
@@ -506,10 +509,26 @@ func deleteSnapshots(
 	snapshots []applicationapiv1alpha1.Snapshot,
 	logger logr.Logger,
 ) {
+	integrationLogger := helpers.IntegrationLogger{Logger: logger}
 
 	for _, snap := range snapshots {
 		snap := snap
-		err := cl.Delete(context.Background(), &snap)
+		// Remove finalizers from all integration PipelineRuns associated with this snapshot
+		// before deleting the snapshot to prevent orphaned finalizers
+		err := helpers.RemoveFinalizerFromAllIntegrationPipelineRunsOfSnapshot(
+			context.Background(),
+			cl,
+			integrationLogger,
+			snap,
+			helpers.IntegrationPipelineRunFinalizer,
+		)
+		if err != nil {
+			logger.Error(err, "Failed to remove finalizers from PipelineRuns for snapshot.", "snapshot.name", snap.Name)
+			// Continue to attempt snapshot deletion even if finalizer removal fails
+			// to avoid blocking GC entirely
+		}
+
+		err = cl.Delete(context.Background(), &snap)
 		if err != nil {
 			logger.Error(err, "Failed to delete snapshot.", "snapshot.name", snap.Name)
 		}
