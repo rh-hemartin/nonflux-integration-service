@@ -129,6 +129,7 @@ func (r *Reconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl.Resu
 	adapter := NewAdapter(ctx, snapshot, application, logger, loader, r.Client)
 
 	return controller.ReconcileHandler([]controller.Operation{
+		adapter.EnsureSnapshotFinalizerIsHandled,
 		adapter.EnsureGroupSnapshotExist,
 		adapter.EnsureOverrideSnapshotValid,
 		adapter.EnsureAllReleasesExist,
@@ -140,6 +141,7 @@ func (r *Reconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl.Resu
 
 // AdapterInterface is an interface defining all the operations that should be defined in an Integration adapter.
 type AdapterInterface interface {
+	EnsureSnapshotFinalizerIsHandled() (controller.OperationResult, error)
 	EnsureGroupSnapshotExist() (controller.OperationResult, error)
 	EnsureAllReleasesExist() (controller.OperationResult, error)
 	EnsureRerunPipelineRunsExist() (controller.OperationResult, error)

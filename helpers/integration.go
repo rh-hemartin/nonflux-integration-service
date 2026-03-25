@@ -503,6 +503,38 @@ func RemoveFinalizerFromScenario(ctx context.Context, adapterClient client.Clien
 	return nil
 }
 
+// AddFinalizerToSnapshot adds the finalizer to the Snapshot.
+// If finalizer was not added successfully, a non-nil error is returned.
+func AddFinalizerToSnapshot(ctx context.Context, adapterClient client.Client, logger IntegrationLogger, snapshot *applicationapiv1alpha1.Snapshot, finalizer string) error {
+	patch := client.MergeFrom(snapshot.DeepCopy())
+	if ok := controllerutil.AddFinalizer(snapshot, finalizer); ok {
+		err := adapterClient.Patch(ctx, snapshot, patch)
+		if err != nil {
+			return fmt.Errorf("error occurred while patching the updated Snapshot after finalizer addition: %w", err)
+		}
+
+		logger.LogAuditEvent("Added Finalizer to the Snapshot", snapshot, LogActionUpdate, "finalizer", finalizer)
+	}
+
+	return nil
+}
+
+// RemoveFinalizerFromSnapshot removes the finalizer from the Snapshot.
+// If finalizer was not removed successfully, a non-nil error is returned.
+func RemoveFinalizerFromSnapshot(ctx context.Context, adapterClient client.Client, logger IntegrationLogger, snapshot *applicationapiv1alpha1.Snapshot, finalizer string) error {
+	patch := client.MergeFrom(snapshot.DeepCopy())
+	if ok := controllerutil.RemoveFinalizer(snapshot, finalizer); ok {
+		err := adapterClient.Patch(ctx, snapshot, patch)
+		if err != nil {
+			return fmt.Errorf("error occurred while patching the updated Snapshot after finalizer removal: %w", err)
+		}
+
+		logger.LogAuditEvent("Removed Finalizer from the Snapshot", snapshot, LogActionDelete, "finalizer", finalizer)
+	}
+
+	return nil
+}
+
 func IsObjectYoungerThanThreshold(obj metav1.Object, threshold time.Duration) bool {
 	objectCreationTime := obj.GetCreationTimestamp().Time
 	durationSinceObjectCreation := time.Since(objectCreationTime)

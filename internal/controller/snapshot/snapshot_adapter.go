@@ -29,6 +29,7 @@ import (
 	clienterrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/client-go/util/retry"
 	ctrl "sigs.k8s.io/controller-runtime"
+	"sigs.k8s.io/controller-runtime/pkg/controller/controllerutil"
 
 	applicationapiv1alpha1 "github.com/konflux-ci/application-api/api/v1alpha1"
 	"github.com/konflux-ci/integration-service/api/v1beta2"
@@ -1140,4 +1141,55 @@ func (a *Adapter) isSnapshotOlderThanLastBuild(snapshot *applicationapiv1alpha1.
 		return true
 	}
 	return false
+}
+
+// EnsureSnapshotFinalizerIsHandled ensures snapshot finalizer is added or handles cleanup on deletion
+func (a *Adapter) EnsureSnapshotFinalizerIsHandled() (controller.OperationResult, error) {
+	// Check if snapshot is being deleted
+	if !a.snapshot.DeletionTimestamp.IsZero() {
+		// Snapshot is being deleted, clean up PLR finalizers
+		if controllerutil.ContainsFinalizer(a.snapshot, h.SnapshotFinalizer) {
+			a.logger.Info("Snapshot is being deleted, cleaning up integration PLR finalizers")
+
+			// Get all integration PLRs for this snapshot
+			integrationTestPipelineRuns, err := a.loader.GetAllIntegrationPipelineRunsForSnapshot(a.context, a.client, a.snapshot)
+			if err != nil {
+				a.logger.Error(err, "Failed to get all integration pipelineruns for snapshot", "snapshot.Name", a.snapshot.Name)
+				return controller.RequeueWithError(err)
+			}
+
+			// Remove finalizers from all PLRs
+			for _, plr := range integrationTestPipelineRuns {
+				plr := plr
+				err = h.RemoveFinalizerFromPipelineRun(a.context, a.client, a.logger, &plr, h.IntegrationPipelineRunFinalizer)
+				if err != nil {
+					a.logger.Error(err, "Failed to remove finalizer from PLR", "pipelineRun.Name", plr.Name)
+					return controller.RequeueWithError(err)
+				}
+			}
+
+			// Remove the finalizer from the snapshot itself
+			err = h.RemoveFinalizerFromSnapshot(a.context, a.client, a.logger, a.snapshot, h.SnapshotFinalizer)
+			if err != nil {
+				a.logger.Error(err, "Failed to remove finalizer from snapshot")
+				return controller.RequeueWithError(err)
+			}
+
+			a.logger.Info("Successfully cleaned up PLR finalizers and removed snapshot finalizer")
+		}
+		// Stop processing since snapshot is being deleted
+		return controller.StopProcessing()
+	}
+
+	// Snapshot is not being deleted, ensure it has the finalizer
+	if !controllerutil.ContainsFinalizer(a.snapshot, h.SnapshotFinalizer) {
+		err := h.AddFinalizerToSnapshot(a.context, a.client, a.logger, a.snapshot, h.SnapshotFinalizer)
+		if err != nil {
+			a.logger.Error(err, "Failed to add finalizer to snapshot")
+			return controller.RequeueWithError(err)
+		}
+		a.logger.Info("Added finalizer to snapshot")
+	}
+
+	return controller.ContinueProcessing()
 }

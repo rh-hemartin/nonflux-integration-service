@@ -20,3 +20,4 @@ package helpers
 const IntegrationPipelineRunFinalizer string = "test.appstudio.openshift.io/pipelinerun"
 const IntegrationTestScenarioFinalizer string = "test.appstudio.openshift.io/scenario"
 const ComponentFinalizer string = "test.appstudio.openshift.io/component"
+const SnapshotFinalizer string = "test.appstudio.openshift.io/snapshot"
