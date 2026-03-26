@@ -1,4 +1,6 @@
 # Konflux Integration Service
+
+<!-- Claude Agent test: this line was added to verify end-to-end PR workflow -->
 The Konflux Integration Service is a Kubernetes operator to control the integration and testing of Konflux-managed
 Application Component builds in Red Hat Konflux.
 
